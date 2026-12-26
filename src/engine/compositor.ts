@@ -453,7 +453,16 @@ export class StudioCompositor {
           strokeShadow.glowRadius > 0 &&
           strokeShadow.glowOpacity > 0
         ) {
-          this.renderOuterGlow(ctx, character, charRect, fw, fh, scale, strokeShadow);
+          this.renderOuterGlow(
+            ctx,
+            character,
+            charRect,
+            fw,
+            fh,
+            scale,
+            strokeShadow,
+            isTransparent
+          );
         }
 
         // 4. Crisp Silhouette Stroke / Outline
@@ -899,7 +908,8 @@ export class StudioCompositor {
     fw: number,
     fh: number,
     scale: number,
-    cfg: StrokeShadowConfig
+    cfg: StrokeShadowConfig,
+    isTransparent = false
   ): void {
     this.buildTintedSilhouette(character, charRect, fw, fh, cfg.glowColor);
 
@@ -907,18 +917,18 @@ export class StudioCompositor {
     const opacity = clamp(cfg.glowOpacity, 0, 1);
 
     ctx.save();
-    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalCompositeOperation = isTransparent ? 'source-over' : 'screen';
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
 
-    // Pass 1: Wide atmospheric outer halo
-    ctx.globalAlpha = clamp(opacity * 0.6, 0, 1);
-    ctx.filter = `blur(${(radius * 1.15).toFixed(2)}px)`;
+    // Pass 1: Wide airy cartoon glow aura
+    ctx.globalAlpha = clamp(opacity * 0.62, 0, 1);
+    ctx.filter = `blur(${(radius * 1.25).toFixed(2)}px)`;
     ctx.drawImage(this.silhouetteCanvas, 0, 0);
 
-    // Pass 2: Tighter luminous inner core
-    ctx.globalAlpha = clamp(opacity * 0.78, 0, 1);
-    ctx.filter = `blur(${(radius * 0.42).toFixed(2)}px)`;
+    // Pass 2: Tighter bright inner cartoon rim halo
+    ctx.globalAlpha = clamp(opacity * 0.88, 0, 1);
+    ctx.filter = `blur(${(radius * 0.36).toFixed(2)}px)`;
     ctx.drawImage(this.silhouetteCanvas, 0, 0);
 
     ctx.restore();

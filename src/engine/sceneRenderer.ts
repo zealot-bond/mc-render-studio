@@ -515,6 +515,17 @@ export class SceneRenderer {
       fillRadius
     );
     setDirPos(this.rimLight, rimAzimuthDeg, rimElevationDeg, rimRadius);
+
+    // Keep Painterly/Cartoon shader aligned with live Key & Rim light angles
+    const keyDir = new THREE.Vector3().subVectors(
+      this.keyLight.position,
+      this.keyLight.target.position
+    );
+    const rimDir = new THREE.Vector3().subVectors(
+      this.rimLight.position,
+      this.rimLight.target.position
+    );
+    this.rig.setLightDirections(keyDir, rimDir);
   }
 
   private applySceneFogAndClear(): void {
@@ -734,8 +745,16 @@ export class SceneRenderer {
     this.ambientLight.intensity = cfg.ambientIntensity * shadowFloorScale;
     this.scene.environmentIntensity = 0.24 * shadowFloorScale;
 
-    // Character PBR surface & self-shadow toggle
+    // Character PBR surface, Painterly/Cartoon shader & self-shadow toggle
     this.rig.setMaterialParams(cfg.roughness, cfg.metalness);
+    this.rig.setPainterlyShading({
+      shadingStyle: cfg.shadingStyle ?? 'painterly',
+      painterlyStrength: cfg.painterlyStrength ?? 0.88,
+      edgeHighlight: cfg.edgeHighlight ?? 0.84,
+      edgeHighlightColor: cfg.edgeHighlightColor ?? '#ffffff',
+      shadowTintColor: cfg.shadowTintColor ?? '#5c6ec2',
+      cartoonGlow: cfg.cartoonGlow ?? 0.65,
+    });
     this.rig.setSelfShadows(cfg.selfShadows && cfg.shadowsEnabled);
 
     // Floor shadow catcher (only active in Model Mode; scaled smoothly by shadowDarkness)

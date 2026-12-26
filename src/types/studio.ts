@@ -6,6 +6,8 @@ export type OuterLayerMode = 'extruded' | 'standard' | 'off';
 
 export type LimbBendStyle = 'smooth' | 'blocky';
 
+export type ShadingStyle = 'painterly' | 'cel' | 'realistic';
+
 export type StudioMode = '3d' | 'photo';
 
 export type ItemCategory =
@@ -263,6 +265,12 @@ export interface LightingConfig {
   metalness: number;
   floorShadow: boolean;
   floorShadowOpacity: number;
+  shadingStyle: ShadingStyle;
+  painterlyStrength: number;
+  edgeHighlight: number;
+  edgeHighlightColor: string;
+  shadowTintColor: string;
+  cartoonGlow: number;
 }
 
 export interface StrokeShadowConfig {
@@ -473,31 +481,37 @@ export function createDefaultStudioState(): StudioState {
       imageScale: 1,
     },
     lighting: {
-      presetId: 'studio-crisp',
-      keyIntensity: 2.25,
-      keyAzimuth: 36,
-      keyElevation: 42,
-      keyColor: '#fff9f0',
-      fillIntensity: 0.85,
-      fillColor: '#d8ccff',
-      rimIntensity: 1.35,
-      rimColor: '#a78bfa',
-      rimAzimuth: -145,
-      rimElevation: 28,
-      hemiIntensity: 0.45,
-      hemiSkyColor: '#e6e0ff',
-      hemiGroundColor: '#281d38',
-      ambientIntensity: 0.35,
+      presetId: 'painterly-cartoon',
+      keyIntensity: 2.35,
+      keyAzimuth: 34,
+      keyElevation: 44,
+      keyColor: '#fffbf4',
+      fillIntensity: 0.95,
+      fillColor: '#dbeafe',
+      rimIntensity: 1.85,
+      rimColor: '#ffffff',
+      rimAzimuth: -142,
+      rimElevation: 30,
+      hemiIntensity: 0.58,
+      hemiSkyColor: '#f5f3ff',
+      hemiGroundColor: '#4c5b9e',
+      ambientIntensity: 0.42,
       shadowsEnabled: true,
       selfShadows: true,
-      shadowDarkness: 0.58,
-      shadowSoftness: 2.2,
+      shadowDarkness: 0.52,
+      shadowSoftness: 1.6,
       shadowBias: -0.0005,
       exposure: 1.08,
-      roughness: 0.62,
-      metalness: 0.06,
+      roughness: 0.78,
+      metalness: 0.02,
       floorShadow: false,
-      floorShadowOpacity: 0.38,
+      floorShadowOpacity: 0.34,
+      shadingStyle: 'painterly',
+      painterlyStrength: 0.88,
+      edgeHighlight: 0.84,
+      edgeHighlightColor: '#ffffff',
+      shadowTintColor: '#5c6ec2',
+      cartoonGlow: 0.65,
     },
     strokeShadow: {
       strokeEnabled: false,
@@ -505,30 +519,30 @@ export function createDefaultStudioState(): StudioState {
       strokeColor: '#ffffff',
       strokeOpacity: 1,
       dropShadowEnabled: true,
-      dropShadowX: -22,
+      dropShadowX: -20,
       dropShadowY: 16,
-      dropShadowBlur: 2,
+      dropShadowBlur: 3,
       dropShadowColor: '#140529',
-      dropShadowOpacity: 0.72,
-      glowEnabled: false,
-      glowRadius: 24,
-      glowColor: '#a855f7',
-      glowOpacity: 0.55,
+      dropShadowOpacity: 0.62,
+      glowEnabled: true,
+      glowRadius: 16,
+      glowColor: '#fff4fb',
+      glowOpacity: 0.26,
     },
     filters: {
-      presetId: 'none',
-      brightness: 0,
-      contrast: 0,
-      saturation: 0,
-      exposure: 0,
-      temperature: 0,
-      tint: 0,
+      presetId: 'painterly-glow',
+      brightness: 2,
+      contrast: 7,
+      saturation: 15,
+      exposure: 3,
+      temperature: 2,
+      tint: 3,
       hue: 0,
-      sharpness: 0,
+      sharpness: 10,
       vignette: 0,
       grain: 0,
       chromaticAberration: 0,
-      bloom: 0,
+      bloom: 18,
       halftone: 0,
       sepia: 0,
       grayscale: 0,

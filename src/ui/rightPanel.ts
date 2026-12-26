@@ -9,6 +9,7 @@ import type {
   RenderMode,
   SceneEnvironmentConfig,
   ScenePreset,
+  ShadingStyle,
   SkyMood,
   StrokeShadowConfig,
   StudioMode,
@@ -138,6 +139,8 @@ export class RightPanel {
   // Lighting & Shadow Studio controls
   private lightingSectionNote!: HTMLElement;
   private lightPresetBtns = new Map<string, HTMLButtonElement>();
+  private shadingStyleBtns = new Map<ShadingStyle, HTMLButtonElement>();
+  private painterlyDetailsWrap!: HTMLElement;
   private lightPadEl!: HTMLElement;
   private lightPadHandleEl!: HTMLElement;
   private lightPadRayEl!: HTMLElement;
@@ -786,7 +789,94 @@ export class RightPanel {
       format: (v) => `${Math.round(v * 100)}%`,
     });
 
-    pane.append(presetSec, keySec, shadowSec, fillRimSec, matSec);
+    // 1b. Painterly & Cartoon Skin Shading
+    const paintSec = document.createElement('div');
+    paintSec.className = 'panel-section';
+    paintSec.innerHTML = `<div class="section-header"><span class="section-title">Painterly & Cartoon Shading</span></div>`;
+
+    const styleRow = document.createElement('div');
+    styleRow.className = 'segmented-control';
+    const styles: { id: ShadingStyle; label: string }[] = [
+      { id: 'painterly', label: 'Painterly' },
+      { id: 'cel', label: 'Anime Cel' },
+      { id: 'realistic', label: 'Realistic' },
+    ];
+    for (const st of styles) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = `light-shading-${st.id}`;
+      btn.className = 'seg-opt';
+      btn.textContent = st.label;
+      btn.addEventListener('click', () => {
+        const patch: Partial<LightingConfig> = { shadingStyle: st.id, presetId: 'custom' };
+        if (st.id !== 'realistic' && (this.lastState?.lighting.painterlyStrength ?? 0) < 0.05) {
+          patch.painterlyStrength = 0.88;
+          patch.edgeHighlight = 0.84;
+          patch.cartoonGlow = 0.65;
+        }
+        this.callbacks.onChangeLighting(patch, true);
+      });
+      this.shadingStyleBtns.set(st.id, btn);
+      styleRow.appendChild(btn);
+    }
+    paintSec.appendChild(styleRow);
+
+    this.painterlyDetailsWrap = document.createElement('div');
+    this.painterlyDetailsWrap.style.display = 'flex';
+    this.painterlyDetailsWrap.style.flexDirection = 'column';
+    this.painterlyDetailsWrap.style.gap = '8px';
+
+    this.addLightSlider(this.painterlyDetailsWrap, {
+      key: 'painterlyStrength',
+      id: 'light-painterly-strength',
+      label: 'Painterly Blend',
+      min: 0,
+      max: 1,
+      step: 0.02,
+      reset: 0.88,
+      format: (v) => `${Math.round(v * 100)}%`,
+    });
+    this.addLightSlider(this.painterlyDetailsWrap, {
+      key: 'edgeHighlight',
+      id: 'light-edge-highlight',
+      label: 'Painted Rim Edges',
+      min: 0,
+      max: 1,
+      step: 0.02,
+      reset: 0.84,
+      format: (v) => `${Math.round(v * 100)}%`,
+    });
+    this.lightColors.set(
+      'edgeHighlightColor',
+      this.createColorRow(
+        this.painterlyDetailsWrap,
+        'light-edge-highlight-color',
+        'Edge Rim Color',
+        (v, c) => this.callbacks.onChangeLighting({ edgeHighlightColor: v, presetId: 'custom' }, c)
+      ).ctrl
+    );
+    this.addLightSlider(this.painterlyDetailsWrap, {
+      key: 'cartoonGlow',
+      id: 'light-cartoon-glow',
+      label: 'Cartoon Inner Glow',
+      min: 0,
+      max: 1,
+      step: 0.02,
+      reset: 0.65,
+      format: (v) => `${Math.round(v * 100)}%`,
+    });
+    this.lightColors.set(
+      'shadowTintColor',
+      this.createColorRow(
+        this.painterlyDetailsWrap,
+        'light-shadow-tint-color',
+        'Painted Shadow Tint',
+        (v, c) => this.callbacks.onChangeLighting({ shadowTintColor: v, presetId: 'custom' }, c)
+      ).ctrl
+    );
+    paintSec.appendChild(this.painterlyDetailsWrap);
+
+    pane.append(presetSec, paintSec, keySec, shadowSec, fillRimSec, matSec);
     return pane;
   }
 
@@ -1661,6 +1751,11 @@ export class RightPanel {
     for (const [id, btn] of this.lightPresetBtns.entries()) {
       btn.classList.toggle('active', lt.presetId === id);
     }
+    const activeShadingStyle: ShadingStyle = lt.shadingStyle ?? 'painterly';
+    for (const [st, btn] of this.shadingStyleBtns.entries()) {
+      btn.classList.toggle('active', activeShadingStyle === st);
+    }
+    this.painterlyDetailsWrap.style.display = activeShadingStyle === 'realistic' ? 'none' : 'flex';
     this.updateLightPadVisuals(lt.keyAzimuth, lt.keyElevation);
 
     for (const [key, ctrl] of this.lightSliders.entries()) {

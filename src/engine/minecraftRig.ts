@@ -7,6 +7,7 @@ import type {
   LimbBendStyle,
   OuterLayerMode,
   PoseJoints,
+  ShadingStyle,
   SkinModelType,
 } from '../types/studio';
 import {
@@ -22,6 +23,172 @@ import {
 
 /** 1 Minecraft pixel = 1/16 world unit (total 32px height = 2.0 world units). */
 export const PX = 1 / 16;
+
+interface PainterlyShaderUniforms {
+  uStyleMode: { value: number }; // 0 = realistic, 1 = painterly, 2 = cel
+  uPainterlyStrength: { value: number };
+  uEdgeHighlight: { value: number };
+  uEdgeHighlightColor: { value: THREE.Color };
+  uShadowTintColor: { value: THREE.Color };
+  uCartoonGlow: { value: number };
+  uKeyDirWorld: { value: THREE.Vector3 };
+  uRimDirWorld: { value: THREE.Vector3 };
+}
+
+/**
+ * Injects an illustrated Painterly / Anime-Cel Cartoon Glow pass directly into
+ * MeshStandardMaterial via `onBeforeCompile`. Preserves real 3D PCF shadows,
+ * crisp nearest-neighbor skin pixels, and vertex-colored 3D outer layers while
+ * adding cool-tinted painted shadows, subtle diagonal brush facets, razor-sharp
+ * painted white rim-edge highlights, and airy cartoon glow.
+ */
+function applyPainterlyCartoonShader(
+  material: THREE.MeshStandardMaterial,
+  uniforms: PainterlyShaderUniforms,
+  cacheSuffix: string,
+  hasPaintEdgeAttr = false
+): void {
+  material.customProgramCacheKey = () =>
+    `skinforge-painterly-v2-${cacheSuffix}-${hasPaintEdgeAttr ? 'edge' : 'plain'}`;
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uStyleMode = uniforms.uStyleMode;
+    shader.uniforms.uPainterlyStrength = uniforms.uPainterlyStrength;
+    shader.uniforms.uEdgeHighlight = uniforms.uEdgeHighlight;
+    shader.uniforms.uEdgeHighlightColor = uniforms.uEdgeHighlightColor;
+    shader.uniforms.uShadowTintColor = uniforms.uShadowTintColor;
+    shader.uniforms.uCartoonGlow = uniforms.uCartoonGlow;
+    shader.uniforms.uKeyDirWorld = uniforms.uKeyDirWorld;
+    shader.uniforms.uRimDirWorld = uniforms.uRimDirWorld;
+
+    const edgeAttrDecl = hasPaintEdgeAttr ? 'attribute vec4 aPaintEdge;\n' : '';
+    const edgeAttrAssign = hasPaintEdgeAttr
+      ? 'vPaintEdge = aPaintEdge;'
+      : 'vPaintEdge = vec4(1.0, 1.0, 1.0, 1.0);';
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+${edgeAttrDecl}varying vec3 vPaintWorldNormal;
+varying vec3 vPaintWorldPos;
+varying vec3 vPaintLocalPos;
+varying vec4 vPaintEdge;`
+      )
+      .replace(
+        '#include <project_vertex>',
+        `#include <project_vertex>
+vPaintLocalPos = position;
+vPaintWorldNormal = normalize(mat3(modelMatrix) * objectNormal);
+vPaintWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+${edgeAttrAssign}`
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+uniform float uStyleMode;
+uniform float uPainterlyStrength;
+uniform float uEdgeHighlight;
+uniform vec3 uEdgeHighlightColor;
+uniform vec3 uShadowTintColor;
+uniform float uCartoonGlow;
+uniform vec3 uKeyDirWorld;
+uniform vec3 uRimDirWorld;
+varying vec3 vPaintWorldNormal;
+varying vec3 vPaintWorldPos;
+varying vec3 vPaintLocalPos;
+varying vec4 vPaintEdge;`
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        `if (uStyleMode > 0.5 && uPainterlyStrength > 0.005) {
+  vec3 pAlbedo = max(diffuseColor.rgb, vec3(0.0005));
+  vec3 pWn = normalize(vPaintWorldNormal);
+  vec3 pKeyDir = normalize(uKeyDirWorld);
+  vec3 pRimDir = normalize(uRimDirWorld);
+  vec3 pViewDir = normalize(vViewPosition);
+  vec3 pViewN = normalize(normal);
+
+  // Extract real Three.js lighting + PCF cast shadow factor relative to pure albedo
+  float pOutLum = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
+  float pAlbLum = max(dot(pAlbedo, vec3(0.2126, 0.7152, 0.0722)), 0.02);
+  float pRealLit = clamp(pOutLum / pAlbLum, 0.0, 2.2);
+  float pNdl = dot(pWn, pKeyDir);
+  float pLightSignal = clamp(pRealLit * 0.58 + (pNdl * 0.5 + 0.5) * 0.42, 0.0, 1.6);
+
+  // Crisp painterly stepped cel shading (smooth illustrated ramp in Painterly; tighter in Anime Cel)
+  float isCel = step(1.5, uStyleMode);
+  float bandShadow = mix(
+    smoothstep(0.24, 0.44, pLightSignal),
+    smoothstep(0.34, 0.40, pLightSignal),
+    isCel
+  );
+  float bandBright = mix(
+    smoothstep(0.60, 0.82, pLightSignal),
+    smoothstep(0.68, 0.74, pLightSignal),
+    isCel
+  );
+
+  // Stylized painted diagonal planar facets (subtle illustrated light planes across sleeves & clothes)
+  float d1 = sin(vPaintLocalPos.x * 11.0 + vPaintLocalPos.y * 7.5 + vPaintLocalPos.z * 9.0) * 0.5 + 0.5;
+  float d2 = sin(vPaintLocalPos.x * -7.0 + vPaintLocalPos.y * 9.5 + vPaintLocalPos.z * 6.0) * 0.5 + 0.5;
+  float facetStep = smoothstep(0.46, 0.62, d1 * 0.62 + d2 * 0.38) - 0.45;
+  float brushFacet = facetStep * 0.12 * (1.0 - isCel * 0.45);
+
+  // Clean vivid painted color response (keeps whites crisp & colors rich like anime artwork)
+  float pLuma = dot(pAlbedo, vec3(0.2126, 0.7152, 0.0722));
+  vec3 vividAlbedo = clamp(mix(vec3(pLuma), pAlbedo, 1.15), 0.0, 1.0);
+
+  // Cool-tinted painted shadow tone (white shades to clean ice-blue-slate; colors stay saturated & deep)
+  vec3 coolShadowTint = mix(vec3(0.44, 0.48, 0.68), clamp(uShadowTintColor * 0.92 + vec3(0.10), 0.18, 0.92), 0.74);
+  vec3 shadowTone = vividAlbedo * coolShadowTint * 0.92;
+  vec3 midTone = vividAlbedo * (0.98 + brushFacet);
+  vec3 litTone = vividAlbedo * (1.13 + brushFacet * 1.1) * vec3(1.015, 1.005, 0.995);
+
+  vec3 painted = mix(shadowTone, midTone, bandShadow);
+  painted = mix(painted, litTone, bandBright);
+
+  // Preserve subtle scene/environment light harmony
+  painted = mix(painted, outgoingLight * 1.02, 0.14);
+
+  // RAZOR-SHARP PAINTED WHITE RIM-EDGE HIGHLIGHTS (artistically directional — lit & rim-facing edges, never uniform wireframe!)
+  float fresnel = 1.0 - max(dot(pViewDir, pViewN), 0.0);
+  // vPaintEdge holds physical world-space distance to the 4 edges of this face (1.0 = far from edge)
+  // Slightly soften bottom-facing edge (vPaintEdge.w) so highlights kiss top & vertical rim strokes like hand-painted art
+  float minEdgeDist = min(min(vPaintEdge.x, vPaintEdge.y), min(vPaintEdge.z, vPaintEdge.w + 0.0045));
+  float edgeWidth = mix(0.0065, 0.0115, clamp(uEdgeHighlight, 0.0, 1.0));
+  float edgeAA = max(fwidth(minEdgeDist) * 1.15, 0.0018);
+  float geomRimLine = 1.0 - smoothstep(edgeWidth - edgeAA, edgeWidth + edgeAA, minEdgeDist);
+
+  // Directionally sculpt highlights: bright on rim-lit & grazing side edges, subtle on front planes, muted in deep shadow
+  float rimSide = smoothstep(-0.15, 0.65, dot(pWn, pRimDir));
+  float keySide = smoothstep(0.05, 0.78, pNdl);
+  float grazingBias = smoothstep(0.32, 0.82, fresnel);
+  float topCatch = smoothstep(0.35, 0.90, pWn.y) * 0.45;
+  float dirMask = clamp(grazingBias * (0.55 + 0.55 * max(rimSide, keySide)) + rimSide * 0.42 + topCatch, 0.0, 1.15);
+  // Suppress white edge lines in deep shadowed undersides so dark folds stay painterly and rich
+  float shadowGate = smoothstep(0.18, 0.55, pLightSignal + grazingBias * 0.45);
+  float edgeWeight = dirMask * shadowGate;
+
+  // Only extreme grazing silhouettes (>84 deg) get a subtle curved rim on smooth cylindrical joint caps
+  float extremeGrazing = smoothstep(0.84, 0.96, fresnel) * clamp(max(rimSide, keySide) + 0.2, 0.0, 1.0) * 0.50;
+
+  float edgeMask = clamp(max(geomRimLine * edgeWeight, extremeGrazing), 0.0, 1.0) * uEdgeHighlight;
+  painted = mix(painted, uEdgeHighlightColor * 1.30, edgeMask * 0.84) + uEdgeHighlightColor * (edgeMask * 0.22);
+
+  // Subtle airy illustrated inner glow (gentle luminous lift on lit top planes & rim edges)
+  float topLift = smoothstep(0.25, 0.95, pWn.y) * 0.06;
+  float rimSheen = smoothstep(0.55, 0.94, fresnel) * 0.12 * (0.35 + 0.65 * max(rimSide, keySide));
+  painted += mix(vividAlbedo, uEdgeHighlightColor, 0.58) * (topLift + rimSheen) * uCartoonGlow;
+
+  outgoingLight = mix(outgoingLight, painted, clamp(uPainterlyStrength, 0.0, 1.0));
+}
+#include <opaque_fragment>`
+      );
+  };
+  material.needsUpdate = true;
+}
 
 /** Subtle X separation between torso/arms and left/right legs to prevent inner-seam Z-fighting. */
 const SEAM_SEP = 0.0025;
@@ -127,6 +294,7 @@ function createBoxPartGeometry(
   const positions: number[] = [];
   const normals: number[] = [];
   const uvs: number[] = [];
+  const paintEdges: number[] = [];
   const indices: number[] = [];
 
   const eps = 0.0001;
@@ -145,10 +313,24 @@ function createBoxPartGeometry(
     const vTop = 1 - r.py / 64 - eps;
     const vBot = 1 - (r.py + r.ph) / 64 + eps;
 
+    const fw = Math.hypot(tr[0] - tl[0], tr[1] - tl[1], tr[2] - tl[2]);
+    const fh = Math.hypot(bl[0] - tl[0], bl[1] - tl[1], bl[2] - tl[2]);
+    // Exclude internal elbow/knee split seam from painted rim highlight so sleeves stay seamless
+    const isSideFace = key === 'posX' || key === 'negX' || key === 'posZ' || key === 'negZ';
+    const topOff = isSideFace && skipTopCap ? 1.0 : 0.0;
+    const botOff = isSideFace && skipBottomCap ? 1.0 : 0.0;
+
     const base = positions.length / 3;
     positions.push(...tl, ...tr, ...bl, ...br);
     normals.push(...n, ...n, ...n, ...n);
     uvs.push(u0, vTop, u1, vTop, u0, vBot, u1, vBot);
+    // (distLeft, distRight, distTop, distBottom) in world units
+    paintEdges.push(
+      0, fw, topOff, fh + botOff,
+      fw, 0, topOff, fh + botOff,
+      0, fw, fh + topOff, botOff,
+      fw, 0, fh + topOff, botOff
+    );
     // Outward CCW winding: (TL, BL, TR) & (BL, BR, TR)
     indices.push(base, base + 2, base + 1, base + 2, base + 3, base + 1);
   };
@@ -174,6 +356,7 @@ function createBoxPartGeometry(
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute('aPaintEdge', new THREE.Float32BufferAttribute(paintEdges, 4));
   geo.setIndex(indices);
   geo.computeBoundingSphere();
   return geo;
@@ -428,6 +611,7 @@ function buildExtrudedOuterLayerGeometry(
   const positions: number[] = [];
   const normals: number[] = [];
   const colors: number[] = [];
+  const paintEdges: number[] = [];
   const indices: number[] = [];
   const tmpColor = new THREE.Color();
 
@@ -515,12 +699,29 @@ function buildExtrudedOuterLayerGeometry(
     n: [number, number, number],
     r: number,
     g: number,
-    b: number
+    b: number,
+    expL: boolean,
+    expR: boolean,
+    expT: boolean,
+    expB: boolean
   ) => {
+    const fw = Math.hypot(p3[0] - p0[0], p3[1] - p0[1], p3[2] - p0[2]);
+    const fh = Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]);
+    const lOff = expL ? 0.0 : 1.0;
+    const rOff = expR ? 0.0 : 1.0;
+    const tOff = expT ? 0.0 : 1.0;
+    const bOff = expB ? 0.0 : 1.0;
     const base = positions.length / 3;
     positions.push(...p0, ...p1, ...p2, ...p3);
     normals.push(...n, ...n, ...n, ...n);
     colors.push(r, g, b, r, g, b, r, g, b, r, g, b);
+    // p0=TL, p1=BL, p2=BR, p3=TR
+    paintEdges.push(
+      lOff, fw + rOff, tOff, fh + bOff,
+      lOff, fw + rOff, fh + tOff, bOff,
+      fw + lOff, rOff, fh + tOff, bOff,
+      fw + lOff, rOff, tOff, fh + bOff
+    );
     indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
   };
 
@@ -554,35 +755,71 @@ function buildExtrudedOuterLayerGeometry(
         const x0 = xs[gx];
         const x1 = xs[gx + 1];
 
-        // +Z
+        // +Z (p0=x0,y1 p1=x0,y0 p2=x1,y0 p3=x1,y1 => L=-x, R=+x, T=+y, B=-y)
         if (!isOccupied(gx, gy, gz + 1)) {
           const [r, g, b] = resolveLinearColor(gx, gy, gz, 'z');
-          pushQuad([x0, y1, z1], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [0, 0, 1], r, g, b);
+          pushQuad(
+            [x0, y1, z1], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [0, 0, 1], r, g, b,
+            !isOccupied(gx - 1, gy, gz),
+            !isOccupied(gx + 1, gy, gz),
+            !isOccupied(gx, gy + 1, gz),
+            !isOccupied(gx, gy - 1, gz)
+          );
         }
-        // -Z
+        // -Z (p0=x1,y1 p1=x1,y0 p2=x0,y0 p3=x0,y1 => L=+x, R=-x, T=+y, B=-y)
         if (!isOccupied(gx, gy, gz - 1)) {
           const [r, g, b] = resolveLinearColor(gx, gy, gz, 'z');
-          pushQuad([x1, y1, z0], [x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [0, 0, -1], r, g, b);
+          pushQuad(
+            [x1, y1, z0], [x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [0, 0, -1], r, g, b,
+            !isOccupied(gx + 1, gy, gz),
+            !isOccupied(gx - 1, gy, gz),
+            !isOccupied(gx, gy + 1, gz),
+            !isOccupied(gx, gy - 1, gz)
+          );
         }
-        // +X
+        // +X (p0=z1,y1 p1=z1,y0 p2=z0,y0 p3=z0,y1 => L=+z, R=-z, T=+y, B=-y)
         if (!isOccupied(gx + 1, gy, gz)) {
           const [r, g, b] = resolveLinearColor(gx, gy, gz, 'x');
-          pushQuad([x1, y1, z1], [x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [1, 0, 0], r, g, b);
+          pushQuad(
+            [x1, y1, z1], [x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [1, 0, 0], r, g, b,
+            !isOccupied(gx, gy, gz + 1),
+            !isOccupied(gx, gy, gz - 1),
+            !isOccupied(gx, gy + 1, gz),
+            !isOccupied(gx, gy - 1, gz)
+          );
         }
-        // -X
+        // -X (p0=z0,y1 p1=z0,y0 p2=z1,y0 p3=z1,y1 => L=-z, R=+z, T=+y, B=-y)
         if (!isOccupied(gx - 1, gy, gz)) {
           const [r, g, b] = resolveLinearColor(gx, gy, gz, 'x');
-          pushQuad([x0, y1, z0], [x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [-1, 0, 0], r, g, b);
+          pushQuad(
+            [x0, y1, z0], [x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [-1, 0, 0], r, g, b,
+            !isOccupied(gx, gy, gz - 1),
+            !isOccupied(gx, gy, gz + 1),
+            !isOccupied(gx, gy + 1, gz),
+            !isOccupied(gx, gy - 1, gz)
+          );
         }
-        // +Y
+        // +Y (p0=x0,z0 p1=x0,z1 p2=x1,z1 p3=x1,z0 => L=-x, R=+x, T=-z, B=+z)
         if (!isOccupied(gx, gy + 1, gz)) {
           const [r, g, b] = resolveLinearColor(gx, gy, gz, 'y');
-          pushQuad([x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [0, 1, 0], r, g, b);
+          pushQuad(
+            [x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [0, 1, 0], r, g, b,
+            !isOccupied(gx - 1, gy, gz),
+            !isOccupied(gx + 1, gy, gz),
+            !isOccupied(gx, gy, gz - 1),
+            !isOccupied(gx, gy, gz + 1)
+          );
         }
-        // -Y
+        // -Y (p0=x0,z1 p1=x0,z0 p2=x1,z0 p3=x1,z1 => L=-x, R=+x, T=+z, B=-z)
         if (!isOccupied(gx, gy - 1, gz)) {
           const [r, g, b] = resolveLinearColor(gx, gy, gz, 'y');
-          pushQuad([x0, y0, z1], [x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [0, -1, 0], r, g, b);
+          pushQuad(
+            [x0, y0, z1], [x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [0, -1, 0], r, g, b,
+            !isOccupied(gx - 1, gy, gz),
+            !isOccupied(gx + 1, gy, gz),
+            !isOccupied(gx, gy, gz + 1),
+            !isOccupied(gx, gy, gz - 1)
+          );
         }
       }
     }
@@ -594,6 +831,7 @@ function buildExtrudedOuterLayerGeometry(
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setAttribute('aPaintEdge', new THREE.Float32BufferAttribute(paintEdges, 4));
   geo.setIndex(indices);
   geo.computeBoundingSphere();
   return geo;
@@ -703,6 +941,7 @@ export class MinecraftRig {
   private readonly baseMaterial: THREE.MeshStandardMaterial;
   private readonly standardOuterMaterial: THREE.MeshStandardMaterial;
   private readonly extrudedMaterial: THREE.MeshStandardMaterial;
+  private readonly painterlyUniforms: PainterlyShaderUniforms;
 
   // Parts registry for model/skin/layer rebuilds
   private parts: PartBundle[] = [];
@@ -734,33 +973,52 @@ export class MinecraftRig {
     this.companionFloorPivot.name = 'CompanionFloorPivot';
     this.root.add(this.companionFloorPivot);
 
+    this.painterlyUniforms = {
+      uStyleMode: { value: 1 }, // painterly default
+      uPainterlyStrength: { value: 0.88 },
+      uEdgeHighlight: { value: 0.84 },
+      uEdgeHighlightColor: { value: new THREE.Color('#ffffff') },
+      uShadowTintColor: { value: new THREE.Color('#5c6ec2') },
+      uCartoonGlow: { value: 0.65 },
+      uKeyDirWorld: { value: new THREE.Vector3(0.45, 0.72, 0.52).normalize() },
+      uRimDirWorld: { value: new THREE.Vector3(-0.52, 0.50, -0.68).normalize() },
+    };
+
     // Base body is ALWAYS opaque (no alphaTest => zero X-ray holes!)
     this.baseMaterial = new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      roughness: 0.62,
-      metalness: 0.06,
+      roughness: 0.78,
+      metalness: 0.02,
       transparent: false,
       side: THREE.FrontSide,
     });
+    applyPainterlyCartoonShader(this.baseMaterial, this.painterlyUniforms, 'base', true);
 
     // Cutout alpha-test outer shell (transparent: false + depthWrite: true fixes depth-sorting glitches!)
     this.standardOuterMaterial = new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      roughness: 0.62,
-      metalness: 0.06,
+      roughness: 0.78,
+      metalness: 0.02,
       transparent: false,
       alphaTest: 0.5,
       depthWrite: true,
       side: THREE.DoubleSide,
     });
+    applyPainterlyCartoonShader(
+      this.standardOuterMaterial,
+      this.painterlyUniforms,
+      'standard-outer',
+      true
+    );
 
     // Identical roughness & metalness to baseMaterial (zero specular brightness seams!)
     this.extrudedMaterial = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.62,
-      metalness: 0.06,
+      roughness: 0.78,
+      metalness: 0.02,
       side: THREE.FrontSide,
     });
+    applyPainterlyCartoonShader(this.extrudedMaterial, this.painterlyUniforms, 'extruded', true);
 
     // --- Build Pivot Hierarchy (feet cleanly at y = 0, total height = 2.0) ---
     // Pelvis plug pivot at hips (y = 12 * PX = 0.75), smoothly rotated at 0.5 * torso rotation
@@ -844,9 +1102,10 @@ export class MinecraftRig {
       geo.rotateZ(Math.PI / 2);
       const mat = new THREE.MeshStandardMaterial({
         color: 0xc88e64,
-        roughness: 0.62,
-        metalness: 0.06,
+        roughness: 0.78,
+        metalness: 0.02,
       });
+      applyPainterlyCartoonShader(mat, this.painterlyUniforms, 'joint-cap');
       const mesh = new THREE.Mesh(geo, mat);
       mesh.castShadow = false;
       mesh.receiveShadow = this.selfShadowsEnabled;
@@ -854,12 +1113,15 @@ export class MinecraftRig {
       return mesh;
     };
 
-    const makeSeamMat = () =>
-      new THREE.MeshStandardMaterial({
+    const makeSeamMat = () => {
+      const m = new THREE.MeshStandardMaterial({
         color: 0x1a1a20,
-        roughness: 0.62,
-        metalness: 0.06,
+        roughness: 0.78,
+        metalness: 0.02,
       });
+      applyPainterlyCartoonShader(m, this.painterlyUniforms, 'seam-cap');
+      return m;
+    };
 
     // Compact rounded elliptical pelvis plug rotated at 0.5 * torso — never pokes out on twists!
     const pelvisGeo = new THREE.CylinderGeometry(1, 1, 2.0 * PX, 16);
@@ -921,9 +1183,10 @@ export class MinecraftRig {
 
     this.capeMaterial = new THREE.MeshStandardMaterial({
       color: '#4c1d95',
-      roughness: 0.72,
-      metalness: 0.05,
+      roughness: 0.78,
+      metalness: 0.02,
     });
+    applyPainterlyCartoonShader(this.capeMaterial, this.painterlyUniforms, 'cape');
     const capeGeo = new THREE.BoxGeometry(10 * PX, 16 * PX, 1 * PX);
     this.capeMesh = new THREE.Mesh(capeGeo, this.capeMaterial);
     this.capeMesh.position.set(0, -8 * PX, -0.5 * PX);
@@ -1385,6 +1648,48 @@ export class MinecraftRig {
       const m = cap.material as THREE.MeshStandardMaterial;
       m.roughness = roughness;
       m.metalness = metalness;
+    }
+  }
+
+  /**
+   * Updates live Painterly / Anime-Cel Cartoon Glow shader uniforms across all character materials.
+   */
+  public setPainterlyShading(params: {
+    shadingStyle: ShadingStyle;
+    painterlyStrength: number;
+    edgeHighlight: number;
+    edgeHighlightColor: string;
+    shadowTintColor: string;
+    cartoonGlow: number;
+  }): void {
+    const modeVal =
+      params.shadingStyle === 'realistic' ? 0 : params.shadingStyle === 'cel' ? 2 : 1;
+    this.painterlyUniforms.uStyleMode.value = modeVal;
+    this.painterlyUniforms.uPainterlyStrength.value = THREE.MathUtils.clamp(
+      params.painterlyStrength,
+      0,
+      1
+    );
+    this.painterlyUniforms.uEdgeHighlight.value = THREE.MathUtils.clamp(
+      params.edgeHighlight,
+      0,
+      1
+    );
+    this.painterlyUniforms.uEdgeHighlightColor.value.set(params.edgeHighlightColor || '#ffffff');
+    this.painterlyUniforms.uShadowTintColor.value.set(params.shadowTintColor || '#5c6ec2');
+    this.painterlyUniforms.uCartoonGlow.value = THREE.MathUtils.clamp(params.cartoonGlow, 0, 1);
+  }
+
+  /**
+   * Syncs normalized world-space Key and Rim light directions to the Painterly shader
+   * so cel bands and crisp painted rim edges track the live 2D Light Direction Pad.
+   */
+  public setLightDirections(keyDir: THREE.Vector3, rimDir: THREE.Vector3): void {
+    if (keyDir.lengthSq() > 1e-6) {
+      this.painterlyUniforms.uKeyDirWorld.value.copy(keyDir).normalize();
+    }
+    if (rimDir.lengthSq() > 1e-6) {
+      this.painterlyUniforms.uRimDirWorld.value.copy(rimDir).normalize();
     }
   }
 

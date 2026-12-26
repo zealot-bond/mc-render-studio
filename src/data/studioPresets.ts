@@ -32,8 +32,130 @@ export interface FilterPreset {
 // 3D STUDIO & THUMBNAIL LIGHTING PRESETS (10) — Full 25-field V2 LightingConfig
 // ===========================================================================
 
+const BASE_PAINTERLY_DEFAULTS = {
+  shadingStyle: 'painterly' as const,
+  painterlyStrength: 0.88,
+  edgeHighlight: 0.84,
+  edgeHighlightColor: '#ffffff',
+  shadowTintColor: '#5c6ec2',
+  cartoonGlow: 0.65,
+};
+
+function makeLightPreset(
+  preset: Omit<LightingPreset, 'config'> & {
+    config: Omit<
+      LightingConfig,
+      | 'shadingStyle'
+      | 'painterlyStrength'
+      | 'edgeHighlight'
+      | 'edgeHighlightColor'
+      | 'shadowTintColor'
+      | 'cartoonGlow'
+    > &
+      Partial<
+        Pick<
+          LightingConfig,
+          | 'shadingStyle'
+          | 'painterlyStrength'
+          | 'edgeHighlight'
+          | 'edgeHighlightColor'
+          | 'shadowTintColor'
+          | 'cartoonGlow'
+        >
+      >;
+  }
+): LightingPreset {
+  return {
+    ...preset,
+    config: {
+      ...BASE_PAINTERLY_DEFAULTS,
+      ...preset.config,
+    },
+  };
+}
+
 export const LIGHTING_PRESETS: LightingPreset[] = [
-  {
+  makeLightPreset({
+    id: 'painterly-cartoon',
+    name: 'Painterly Cartoon',
+    description:
+      'Hand-painted cel shading with crisp white rim-edge highlights, cool indigo shadows, and luminous cartoon glow.',
+    swatch: ['#ffffff', '#6366f1'],
+    config: {
+      presetId: 'painterly-cartoon',
+      keyIntensity: 2.35,
+      keyAzimuth: 34,
+      keyElevation: 44,
+      keyColor: '#fffbf4',
+      fillIntensity: 0.95,
+      fillColor: '#dbeafe',
+      rimIntensity: 1.85,
+      rimColor: '#ffffff',
+      rimAzimuth: -142,
+      rimElevation: 30,
+      hemiIntensity: 0.58,
+      hemiSkyColor: '#f5f3ff',
+      hemiGroundColor: '#4c5b9e',
+      ambientIntensity: 0.42,
+      shadowsEnabled: true,
+      selfShadows: true,
+      shadowDarkness: 0.52,
+      shadowSoftness: 1.6,
+      shadowBias: -0.0005,
+      exposure: 1.08,
+      roughness: 0.78,
+      metalness: 0.02,
+      floorShadow: false,
+      floorShadowOpacity: 0.34,
+      shadingStyle: 'painterly',
+      painterlyStrength: 0.88,
+      edgeHighlight: 0.84,
+      edgeHighlightColor: '#ffffff',
+      shadowTintColor: '#5c6ec2',
+      cartoonGlow: 0.65,
+    },
+  }),
+  makeLightPreset({
+    id: 'anime-cel-glow',
+    name: 'Anime Cel Glow',
+    description:
+      'Crisp 2-tone illustrated cel shading with vivid pastel pink-white rim strokes and bright airy glow.',
+    swatch: ['#fce7f3', '#3b82f6'],
+    config: {
+      presetId: 'anime-cel-glow',
+      keyIntensity: 2.45,
+      keyAzimuth: 28,
+      keyElevation: 40,
+      keyColor: '#fff8fc',
+      fillIntensity: 1.0,
+      fillColor: '#e0e7ff',
+      rimIntensity: 2.1,
+      rimColor: '#fff0f7',
+      rimAzimuth: -138,
+      rimElevation: 28,
+      hemiIntensity: 0.62,
+      hemiSkyColor: '#fce7f3',
+      hemiGroundColor: '#4338ca',
+      ambientIntensity: 0.44,
+      shadowsEnabled: true,
+      selfShadows: true,
+      shadowDarkness: 0.48,
+      shadowSoftness: 1.2,
+      shadowBias: -0.0005,
+      exposure: 1.1,
+      roughness: 0.82,
+      metalness: 0.0,
+      floorShadow: false,
+      floorShadowOpacity: 0.3,
+      shadingStyle: 'cel',
+      painterlyStrength: 0.94,
+      edgeHighlight: 0.92,
+      edgeHighlightColor: '#fff7fc',
+      shadowTintColor: '#5b67c7',
+      cartoonGlow: 0.76,
+    },
+  }),
+  makeLightPreset({
     id: 'studio-crisp',
     name: 'Reference Studio',
     description: 'Crisp key light with soft violet-tinted fill and sculpted rim edge.',
@@ -64,9 +186,13 @@ export const LIGHTING_PRESETS: LightingPreset[] = [
       metalness: 0.06,
       floorShadow: false,
       floorShadowOpacity: 0.38,
+      shadingStyle: 'realistic',
+      painterlyStrength: 0,
+      edgeHighlight: 0,
+      cartoonGlow: 0,
     },
-  },
-  {
+  }),
+  makeLightPreset({
     id: 'thumb-sunset-rim',
     name: '100 Days Sunset',
     description: 'Warm golden raking sun paired with crisp sky-cyan silhouette rim for high-CTR thumbnails.',
@@ -97,9 +223,15 @@ export const LIGHTING_PRESETS: LightingPreset[] = [
       metalness: 0.08,
       floorShadow: true,
       floorShadowOpacity: 0.42,
+      shadingStyle: 'painterly',
+      painterlyStrength: 0.72,
+      edgeHighlight: 0.78,
+      edgeHighlightColor: '#fff2d6',
+      shadowTintColor: '#5862a8',
+      cartoonGlow: 0.55,
     },
-  },
-  {
+  }),
+  makeLightPreset({
     id: 'thumb-pvp-neon',
     name: 'Lifesteal PvP',
     description: 'Punchy neutral-warm key with electric cyan backlight and magenta edge bounce for instant feed pop.',
@@ -130,9 +262,15 @@ export const LIGHTING_PRESETS: LightingPreset[] = [
       metalness: 0.14,
       floorShadow: true,
       floorShadowOpacity: 0.44,
+      shadingStyle: 'painterly',
+      painterlyStrength: 0.78,
+      edgeHighlight: 0.88,
+      edgeHighlightColor: '#a5f3fc',
+      shadowTintColor: '#5b3c9e',
+      cartoonGlow: 0.68,
     },
-  },
-  {
+  }),
+  makeLightPreset({
     id: 'thumb-nether-inferno',
     name: 'Nether Inferno',
     description: 'Fiery crimson-orange lava uplight balanced against an electric violet-blue boss rim.',
@@ -163,9 +301,15 @@ export const LIGHTING_PRESETS: LightingPreset[] = [
       metalness: 0.12,
       floorShadow: true,
       floorShadowOpacity: 0.48,
+      shadingStyle: 'painterly',
+      painterlyStrength: 0.68,
+      edgeHighlight: 0.76,
+      edgeHighlightColor: '#fde68a',
+      shadowTintColor: '#6d315c',
+      cartoonGlow: 0.52,
     },
-  },
-  {
+  }),
+  makeLightPreset({
     id: 'thumb-deep-dark',
     name: 'Deep Dark Cave',
     description: 'Cold subterranean moonlight with sculk-cyan rim separation and deep dramatic contrast.',
@@ -196,9 +340,15 @@ export const LIGHTING_PRESETS: LightingPreset[] = [
       metalness: 0.1,
       floorShadow: true,
       floorShadowOpacity: 0.5,
+      shadingStyle: 'painterly',
+      painterlyStrength: 0.62,
+      edgeHighlight: 0.82,
+      edgeHighlightColor: '#67e8f9',
+      shadowTintColor: '#334878',
+      cartoonGlow: 0.48,
     },
-  },
-  {
+  }),
+  makeLightPreset({
     id: 'soft-key',
     name: 'Soft Beauty Key',
     description: 'Diffused beauty lighting with gentle wrap, airy neutral fill, and velvety shadows.',
@@ -229,9 +379,15 @@ export const LIGHTING_PRESETS: LightingPreset[] = [
       metalness: 0.02,
       floorShadow: true,
       floorShadowOpacity: 0.24,
+      shadingStyle: 'painterly',
+      painterlyStrength: 0.65,
+      edgeHighlight: 0.64,
+      edgeHighlightColor: '#ffffff',
+      shadowTintColor: '#7c8cc4',
+      cartoonGlow: 0.58,
     },
-  },
-  {
+  }),
+  makeLightPreset({
     id: 'dramatic-rim',
     name: 'Dramatic Silhouette Rim',
     description: 'High-contrast low key sculpted by a razor-bright cool cyan backlight.',
@@ -262,9 +418,13 @@ export const LIGHTING_PRESETS: LightingPreset[] = [
       metalness: 0.12,
       floorShadow: true,
       floorShadowOpacity: 0.46,
+      shadingStyle: 'realistic',
+      painterlyStrength: 0,
+      edgeHighlight: 0,
+      cartoonGlow: 0,
     },
-  },
-  {
+  }),
+  makeLightPreset({
     id: 'golden-sunset',
     name: 'Golden Hour',
     description: 'Low-angle warm amber sun paired with cool twilight fill and glowing orange edge rim.',
@@ -295,9 +455,15 @@ export const LIGHTING_PRESETS: LightingPreset[] = [
       metalness: 0.08,
       floorShadow: true,
       floorShadowOpacity: 0.36,
+      shadingStyle: 'painterly',
+      painterlyStrength: 0.74,
+      edgeHighlight: 0.74,
+      edgeHighlightColor: '#fff1cc',
+      shadowTintColor: '#5c5ea8',
+      cartoonGlow: 0.56,
     },
-  },
-  {
+  }),
+  makeLightPreset({
     id: 'moonlit-night',
     name: 'Moonlit Night',
     description: 'Silvery-blue lunar directional key with deep nocturnal indigo bounce and crisp rim.',
@@ -328,9 +494,15 @@ export const LIGHTING_PRESETS: LightingPreset[] = [
       metalness: 0.08,
       floorShadow: true,
       floorShadowOpacity: 0.44,
+      shadingStyle: 'painterly',
+      painterlyStrength: 0.68,
+      edgeHighlight: 0.78,
+      edgeHighlightColor: '#dbeafe',
+      shadowTintColor: '#3c4b94',
+      cartoonGlow: 0.5,
     },
-  },
-  {
+  }),
+  makeLightPreset({
     id: 'crisp-daylight',
     name: 'Crisp Minecraft Daylight',
     description: 'Clean overhead Minecraft sun with bright sky-blue hemisphere bounce and sharp shadows.',
@@ -361,8 +533,14 @@ export const LIGHTING_PRESETS: LightingPreset[] = [
       metalness: 0.04,
       floorShadow: true,
       floorShadowOpacity: 0.34,
+      shadingStyle: 'painterly',
+      painterlyStrength: 0.76,
+      edgeHighlight: 0.76,
+      edgeHighlightColor: '#ffffff',
+      shadowTintColor: '#5c72b8',
+      cartoonGlow: 0.58,
     },
-  },
+  }),
 ];
 
 // ===========================================================================
@@ -639,6 +817,22 @@ function createFilter(
 }
 
 export const FILTER_PRESETS: FilterPreset[] = [
+  createFilter(
+    'painterly-glow',
+    'Painterly Glow',
+    'Vivid illustrated color grading with luminous highlight bloom and crisp edge pop.',
+    ['#f472b6', '#60a5fa'],
+    {
+      brightness: 2,
+      contrast: 7,
+      saturation: 15,
+      exposure: 3,
+      temperature: 2,
+      tint: 3,
+      sharpness: 10,
+      bloom: 18,
+    }
+  ),
   createFilter(
     'none',
     'Original',
